@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.1.16"
+version = "0.1.17"
 description = "Koikatsu card deduplicator (byte-exact + character-data) — Tauri desktop app"
 authors = ["soapproject"]
 license = "MIT"
@@ -33,3 +33,4 @@ tauri-plugin-dialog = "2"
 twox-hash = "1.6"
 rusqlite = { version = "0.32", features = ["bundled"] }
 trash = "5"
+regex-lite = "0.1"

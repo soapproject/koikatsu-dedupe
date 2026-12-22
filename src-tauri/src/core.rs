@@ -374,6 +374,11 @@ pub fn sync(
     recursive: bool,
     on: &mut dyn FnMut(Progress),
 ) -> rusqlite::Result<SyncResult> {
+    // An unreachable root (NAS offline, typo) would walk as empty, and the prune
+    // step would then wipe the whole index.
+    if fs::read_dir(root).is_err() {
+        return Err(rusqlite::Error::InvalidPath(root.to_path_buf()));
+    }
     let mut conn = open_db(db)?;
     if full {
         conn.execute("DELETE FROM files", [])?;
@@ -442,6 +447,42 @@ pub fn list_groups(db: &Path, mode: &str, limit: usize) -> Vec<Group> {
     out
 }
 
+/// Remove a file, clearing the read-only bit if that is what blocks it: Windows
+/// refuses to remove a read-only file, common on NAS-restored / backup cards.
+pub fn remove_forced(p: &Path) -> std::io::Result<()> {
+    if fs::remove_file(p).is_ok() {
+        return Ok(());
+    }
+    if let Ok(md) = fs::metadata(p) {
+        let mut perm = md.permissions();
+        perm.set_readonly(false);
+        let _ = fs::set_permissions(p, perm);
+    }
+    fs::remove_file(p)
+}
+
+/// Send a file to the OS Recycle Bin (local drives, recoverable). Network shares
+/// have none, and the shell can report success without removing anything, so
+/// verify and hard-delete what is still there. A NAS keeps its own recycle bin /
+/// versioning, so the delete stays recoverable on that side.
+pub fn discard(p: &Path) -> std::io::Result<()> {
+    let _ = trash::delete(p);
+    if p.exists() {
+        remove_forced(p)
+    } else {
+        Ok(())
+    }
+}
+
+/// The hash `groups` would file this card under, read from disk now.
+pub fn live_hash(path: &Path, mode: &str) -> Option<String> {
+    if mode == "char" {
+        png_char_block(path).and_then(|(off, _)| hash_char_block(path, off).ok())
+    } else {
+        hash_file(path, None).ok()
+    }
+}
+
 pub fn delete_files(root: &Path, db: &Path, names: &[String]) -> (usize, u64, Vec<String>) {
     let conn = match open_db(db) {
         Ok(c) => c,
@@ -468,24 +509,9 @@ pub fn delete_files(root: &Path, db: &Path, names: &[String]) -> (usize, u64, Ve
                 continue;
             }
         };
-        // Try the OS Recycle Bin first (local drives -> Windows Recycle Bin, recoverable).
-        let _ = trash::delete(&p);
-        // Network shares / NAS have no Recycle Bin — the shell can report success without
-        // actually removing the file. Verify; if it's still there, hard-delete it. A NAS keeps
-        // its own recycle bin / versioning, so the delete stays recoverable on that side.
-        if p.exists() {
-            if fs::remove_file(&p).is_err() {
-                // Windows refuses to remove a read-only file (Access denied). Common on
-                // NAS-restored / backup cards — and the NAS path is exactly where `trash`
-                // above no-ops, so we land here. Clear the read-only bit and retry once.
-                let mut perm = md.permissions();
-                perm.set_readonly(false);
-                let _ = fs::set_permissions(&p, perm);
-                if let Err(e) = fs::remove_file(&p) {
-                    errors.push(format!("{}: {}", name, e));
-                    continue;
-                }
-            }
+        if let Err(e) = discard(&p) {
+            errors.push(format!("{}: {}", name, e));
+            continue;
         }
         freed += md.len();
         deleted += 1;

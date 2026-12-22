@@ -20,7 +20,34 @@ Always run `describe` + `config` before driving — `describe` reports the argum
 schema, `config` reports the actual library the GUI last used, so you never have to
 guess or be told the paths.
 
-## Safe workflow
+## Unattended intake (KKS -> KK, collect, dedup)
+
+One command per step. Each is a **dry run until `--apply`**, takes no defaults from
+the GUI, exits `1` if any card failed, and rejects unknown flags.
+
+```sh
+kdedupe convert --root "D:\sun"  --to "D:\kk"      # Sunshine cards -> KK cards
+kdedupe import  --root "D:\kk"   --to "Z:\cards"   # move KK cards into the collection
+kdedupe auto    --root "Z:\cards" --db "Z:\cards\index.sqlite" --mode char --recursive
+```
+
+- `convert` runs `CharaCardConv_KKStoKK.exe` (third party, from `--root` unless
+  `--converter` says otherwise). An original goes to the Recycle Bin only after its KK
+  card was checked (KK, same character, complete) and moved to `--to`. Failures stay,
+  listed in `errors`; re-running retries them.
+- `import` never overwrites: a taken name becomes `name (2).png`, **even for an
+  identical card**. Modified times are kept. Cards still in Sunshine format, and
+  non-cards, stay behind in `skipped`. `--to` must exist.
+- `auto` scans, keeps one card per group and deletes the rest. `--keep` takes a comma
+  list tried in order: `newest` (default, same as the GUI's), `oldest`, `largest`,
+  `smallest`, `shortest`, `longest`. `--keep gui` uses the rules set in the GUI's advanced
+  section, **only when asked for**; if the user has customised them, that is usually what
+  they want. Or pass `--keep-rules FILE`, a JSON array in the GUI's format (`{"type":"regex","pattern":"…"}`, `{"type":"meta","key":"mtime","dir":"desc"}`).
+  Every card is re-read before it is deleted; `held_back` lists group members left alone
+  because they changed since indexing or are not cards. The dry run does update the index.
+- Close the GUI first: both write the same index.
+
+## Manual workflow
 
 ```sh
 kdedupe scan   --root "D:\cards" --mode byte      # scan + hash -> {total,groups,dup_files,new,pruned}
@@ -38,7 +65,7 @@ kdedupe delete --root "D:\cards" --apply NAME1 ... # actually deletes (-> Recycl
 
 ## Choosing which file to keep
 
-The CLI does **not** decide keepers — you do. Read `groups`, and for each group
+`auto` picks keepers for you. With `delete`, you decide: read `groups`, and for each group
 keep exactly one file (e.g. the newest by `mtime`, or by a naming rule) and pass the
 *other* cards to `delete`. A bare filename works for a top-level scan; pass the full
 `path` from `groups` when you scanned with `--recursive`, so cards sharing a basename

@@ -453,12 +453,16 @@ function saveCfg(){                            // 記住上次資料夾＋DB＋�
   const c=loadCfg(); c.root=cfgRoot.value; c.db=cfgDb.value; c.game=cfgGame.value; c.mode=MODE; c.recursive=document.getElementById('recursive').checked;
   c.recent=[c.root,...(c.recent||[]).filter(x=>x&&x!==c.root)].slice(0,5);
   localStorage.setItem(LS_KEY,JSON.stringify(c)); renderRecent(c.recent);
-  backend.saveCfg&&backend.saveCfg({root:c.root,db:c.db,mode:c.mode}); // 鏡寫到 app_data_dir/config.json，讓 kdedupe CLI 讀得到同一份設定
+  mirrorCfg();
+}
+function mirrorCfg(){                          // 鏡寫到 app_data_dir/config.json，讓 kdedupe CLI 讀得到同一份設定
+  const c=loadCfg();
+  backend.saveCfg&&backend.saveCfg({root:c.root||'',db:c.db||'',mode:c.mode||MODE,keep:c.keep||DEFAULT_KEEP});
 }
 
 // ---------- 進階：自動保留優先序（⚡全自動 與「依規則留一張」共用；純邏輯在 keep.js） ----------
 let KEEP_RULES=(()=>{ const k=loadCfg().keep; return (k==null)?DEFAULT_KEEP.map(r=>({...r})):k; })(); // seed-once：存過就不覆蓋（含空陣列）
-function saveKeep(){ const c=loadCfg(); c.keep=KEEP_RULES.map(({_re,...r})=>r); localStorage.setItem(LS_KEY,JSON.stringify(c)); } // 不存編譯後的 _re
+function saveKeep(){ const c=loadCfg(); c.keep=KEEP_RULES.map(({_re,...r})=>r); localStorage.setItem(LS_KEY,JSON.stringify(c)); mirrorCfg(); } // 不存編譯後的 _re
 const META={
   mtime:{label:()=>t('keep.meta_mtime'),   dirs:[['desc','keep.dir_newer'],['asc','keep.dir_older']]},
   size:{ label:()=>t('keep.meta_size'),    dirs:[['desc','keep.dir_larger'],['asc','keep.dir_smaller']]},
@@ -815,7 +819,7 @@ if(window.__TAURI__){
   const T=window.__TAURI__, invoke=T.core.invoke, toUrl=T.core.convertFileSrc;
   backend.cardStrings=src=>invoke('card_strings',{path:src});
   backend.copyToGame=src=>invoke('copy_to_game',{src, destDir:cfgGame.value}); // Tauri: JS camelCase ↔ Rust snake_case
-  backend.saveCfg=c=>invoke('save_cfg',c).catch(()=>{}); // fire-and-forget mirror of root/db/mode for the CLI
+  backend.saveCfg=c=>invoke('save_cfg',c).catch(()=>{}); // fire-and-forget mirror of root/db/mode/keep for the CLI
   T.event.listen('sync-progress',e=>{               // 後端串流進度 → 即時更新條
     const p=e.payload;
     const PHASE={scan:t('phase.scan'),head:t('phase.compare'),full:t('phase.compare'),'char-scan':t('phase.read_char'),char:t('phase.read_char')};
@@ -845,6 +849,7 @@ if(window.__TAURI__){
   i18nHooks.push(refreshRootStatus);
   (async()=>{                                   // 預設索引檔（app data dir）
     if(!loadCfg().db){ try{ cfgDb.value=await invoke('default_db'); saveCfg(); }catch(e){} }
+    mirrorCfg();                                // 舊版設定檔沒有 keep，開啟時補上
     refreshRootStatus(); refreshAvail();
   })();
   document.getElementById('btnBrowseRoot').onclick=async()=>{

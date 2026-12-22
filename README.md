@@ -60,6 +60,9 @@ kdedupe delete --root "D:\cards" NAME...           # DRY-RUN (deletes nothing)
 kdedupe delete --root "D:\cards" --apply NAME...   # delete -> Recycle Bin
 kdedupe organize --root "D:\cards" --recursive     # DRY-RUN: where each card would go
 kdedupe organize --root "D:\cards" --apply         # MOVE cards into [Game]/[Male|Female]
+kdedupe convert --root "D:\sun" --to "D:\kk"       # DRY-RUN: Sunshine cards -> KK cards
+kdedupe import --root "D:\kk" --to "D:\cards"      # DRY-RUN: move KK cards in, never overwriting
+kdedupe auto --root "D:\cards" --db "D:\cards\index.sqlite" --mode char  # DRY-RUN: keep newest per group
 ```
 
 `delete` is dry-run unless `--apply` is given; `--db` defaults to the GUI's library.
